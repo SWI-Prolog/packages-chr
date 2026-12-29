@@ -1,0 +1,50 @@
+:- module(optimise_flag, [optimise_flag/0]).
+:- set_prolog_flag(optimise, true).
+:- use_module(library(chr)).
+
+/* The Prolog flag `optimise` must enable CHR optimization.  Without, the
+   heads of the rule below are not reordered and there are no indexes.
+   This is over 1,000 times slower (issue swipl-devel#1649).
+*/
+
+:- chr_constraint
+	con(+int, +int),
+	free(+int),
+	diagonal(+int).
+
+diagonal(D),
+    con(D, A)  # passive,
+    con(D, B)  # passive,
+    con(A, D2) # passive,
+    con(B, D2) # passive
+    \ free(A) # passive, free(B) # passive
+    <=> D2 =\= D | diagonal(D2).
+
+optimise_flag :-
+	call_with_inference_limit(run(11, Count), 5 000 000, Result),
+	Result \== inference_limit_exceeded,
+	Count == 11.
+
+%	Walk the diagonal of an N x N grid
+
+run(N, Count) :-
+	Max is N-1,
+	findall(X-Y, (between(0, Max, Y), between(0, Max, X)), Cells),
+	cells(Cells, N),
+	diagonal(0),
+	findall(D, find_chr_constraint(diagonal(D)), Ds),
+	length(Ds, Count).
+
+cells([], _).
+cells([X-Y|T], N) :-
+	Id is Y*N+X,
+	free(Id),
+	(   X < N-1
+	->  R is Id+1, con(Id, R), con(R, Id)
+	;   true
+	),
+	(   Y < N-1
+	->  Dn is Id+N, con(Id, Dn), con(Dn, Id)
+	;   true
+	),
+	cells(T, N).
